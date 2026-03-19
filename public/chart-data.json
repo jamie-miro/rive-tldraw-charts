@@ -1,0 +1,11 @@
+{
+  "title": "Quarterly Water Usage",
+  "subtitle": "Updated from external data",
+  "bars": [
+    { "label": "Q1", "value": 72 },
+    { "label": "Q2", "value": 45 },
+    { "label": "Q3", "value": 88 },
+    { "label": "Q4", "value": 33 },
+    { "label": "Q5", "value": 61 }
+  ]
+}

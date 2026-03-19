@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Water Bar Chart</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #wrapper {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    #header {
+      text-align: center;
+      padding: 14px 16px 6px;
+      flex-shrink: 0;
+    }
+
+    #title {
+      font-size: 14px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.9);
+      letter-spacing: -0.01em;
+    }
+
+    #subtitle {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.35);
+      margin-top: 2px;
+    }
+
+    #card {
+      width: 100%;
+      max-width: 720px;
+      flex: 1;
+      max-height: 480px;
+      display: flex;
+      flex-direction: column;
+      background: #0d1b2a;
+      border-radius: 14px;
+      overflow: hidden;
+      min-height: 0;
+      box-shadow: 0 2px 20px rgba(0, 0, 0, 0.12);
+    }
+
+    #chart {
+      flex: 1;
+      display: flex;
+      gap: 0;
+      align-items: stretch;
+      min-height: 0;
+      padding: 0 4px;
+    }
+
+    .bar-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+    }
+
+    .bar-canvas-wrap {
+      flex: 1;
+      width: 100%;
+      position: relative;
+      min-height: 0;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: background 0.15s;
+    }
+
+    .bar-canvas-wrap:hover {
+      background: rgba(45, 155, 240, 0.08);
+    }
+
+    .bar-canvas-wrap.dragging {
+      background: rgba(45, 155, 240, 0.12);
+    }
+
+    .bar-canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .bar-label {
+      text-align: center;
+      padding: 5px 0 2px;
+      flex-shrink: 0;
+    }
+
+    .bar-label .name {
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.5);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .bar-label .value {
+      font-size: 16px;
+      font-weight: 700;
+      color: #50c4ed;
+      margin-top: 0;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.15s;
+    }
+
+    .bar-col.active .value {
+      color: #7de8ff;
+    }
+
+    .bar-col.active .name {
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(80, 196, 237, 0.92);
+      color: #0d1b2a;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 6px;
+      opacity: 0;
+      transition: opacity 0.1s;
+      z-index: 100;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #tooltip.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="wrapper">
+    <div id="card">
+      <div id="header">
+        <div id="title">Quarterly Water Usage</div>
+        <div id="subtitle">Drag bars to adjust</div>
+      </div>
+      <div id="chart"></div>
+    </div>
+  </div>
+  <div id="tooltip"></div>
+
+  <script src="https://unpkg.com/@rive-app/canvas@2.35.0"></script>
+  <script>
+    const DATA_URL = '/chart-data.json';
+    const POLL_INTERVAL_MS = 2000;
+    const ANIMATE_DURATION_MS = 600;
+
+    const chartEl = document.getElementById('chart');
+    const tooltip = document.getElementById('tooltip');
+    const titleEl = document.getElementById('title');
+    const subtitleEl = document.getElementById('subtitle');
+
+    const bars = [];
+    let initialized = false;
+
+    async function fetchData() {
+      const res = await fetch(DATA_URL, { cache: 'no-store' });
+      return res.json();
+    }
+
+    function createBar(d, i) {
+      const col = document.createElement('div');
+      col.className = 'bar-col';
+      col.id = `col-${i}`;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'bar-canvas-wrap';
+
+      const canvas = document.createElement('canvas');
+      canvas.id = `canvas-${i}`;
+      wrap.appendChild(canvas);
+
+      const label = document.createElement('div');
+      label.className = 'bar-label';
+      label.innerHTML = `<div class="name">${d.label}</div><div class="value" id="val-${i}">${d.value}%</div>`;
+
+      col.appendChild(wrap);
+      col.appendChild(label);
+      chartEl.appendChild(col);
+
+      const bar = { ...d, canvas, wrap, col, riveInstance: null, levelInput: null, animating: null };
+      bindBarPointerEvents(bar, i);
+      return bar;
+    }
+
+    function initBar(bar) {
+      const r = new rive.Rive({
+        src: '/water-bar-demo.riv',
+        canvas: bar.canvas,
+        autoplay: true,
+        stateMachines: 'State Machine',
+        useOffscreenRenderer: true,
+        shouldDisableRiveListeners: true,
+        layout: new rive.Layout({
+          fit: rive.Fit.Cover,
+          alignment: rive.Alignment.BottomCenter,
+        }),
+        onLoad: () => {
+          r.resizeDrawingSurfaceToCanvas();
+
+          const inputs = r.stateMachineInputs('State Machine');
+          if (inputs) {
+            const level = inputs.find(inp => inp.name === 'Level');
+            if (level) {
+              bar.levelInput = level;
+              level.value = bar.value;
+            }
+          }
+
+          bar.riveInstance = r;
+        },
+      });
+    }
+
+    // Smoothly animate a bar's Level input from its current value to a target
+    function animateBarTo(bar, index, targetValue) {
+      const clamped = Math.max(0, Math.min(100, Math.round(targetValue)));
+      if (bar.value === clamped) return;
+
+      if (bar.animating) cancelAnimationFrame(bar.animating);
+
+      const startValue = bar.value;
+      const startTime = performance.now();
+
+      function tick(now) {
+        const elapsed = now - startTime;
+        const t = Math.min(elapsed / ANIMATE_DURATION_MS, 1);
+        const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+        const current = Math.round(startValue + (clamped - startValue) * eased);
+        bar.value = current;
+        if (bar.levelInput) bar.levelInput.value = current;
+        document.getElementById(`val-${index}`).textContent = `${current}%`;
+
+        if (t < 1) {
+          bar.animating = requestAnimationFrame(tick);
+        } else {
+          bar.animating = null;
+        }
+      }
+
+      bar.animating = requestAnimationFrame(tick);
+    }
+
+    // Apply data from JSON to bars — creates them on first call, animates on subsequent calls
+    function applyData(data) {
+      if (data.title) titleEl.textContent = data.title;
+      if (data.subtitle) subtitleEl.textContent = data.subtitle;
+
+      data.bars.forEach((d, i) => {
+        if (i >= bars.length) {
+          const bar = createBar(d, i);
+          bars.push(bar);
+          initBar(bar);
+        } else {
+          const bar = bars[i];
+          const nameEl = bar.col.querySelector('.name');
+          if (nameEl) nameEl.textContent = d.label;
+          animateBarTo(bar, i, d.value);
+        }
+      });
+    }
+
+    // Initial load
+    fetchData().then(data => {
+      applyData(data);
+      initialized = true;
+    });
+
+    // Poll for changes — edit chart-data.json and bars update live
+    let lastJson = '';
+    setInterval(async () => {
+      try {
+        const data = await fetchData();
+        const json = JSON.stringify(data);
+        if (json !== lastJson) {
+          lastJson = json;
+          if (initialized) applyData(data);
+        }
+      } catch (e) { /* ignore transient fetch errors */ }
+    }, POLL_INTERVAL_MS);
+
+    // Resize handling
+    function handleResize() {
+      bars.forEach(bar => {
+        if (bar.riveInstance) {
+          bar.riveInstance.resizeDrawingSurfaceToCanvas();
+        }
+      });
+    }
+    window.addEventListener('resize', handleResize);
+
+    // --- Pointer interaction ---
+    let dragIndex = -1;
+
+    function yToValue(clientY, canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const relY = clientY - rect.top;
+      const pct = 1 - (relY / rect.height);
+      return Math.round(Math.max(0, Math.min(100, pct * 100)));
+    }
+
+    function setBarValue(index, value) {
+      const bar = bars[index];
+      if (!bar || !bar.levelInput) return;
+      if (bar.animating) { cancelAnimationFrame(bar.animating); bar.animating = null; }
+      bar.value = value;
+      bar.levelInput.value = value;
+      document.getElementById(`val-${index}`).textContent = `${value}%`;
+    }
+
+    function showTooltip(clientX, clientY, text) {
+      tooltip.textContent = text;
+      tooltip.classList.add('visible');
+      tooltip.style.left = `${clientX + 14}px`;
+      tooltip.style.top = `${clientY - 32}px`;
+    }
+
+    function hideTooltip() {
+      tooltip.classList.remove('visible');
+    }
+
+    function bindBarPointerEvents(bar, i) {
+      bar.wrap.addEventListener('pointerdown', (e) => {
+        dragIndex = i;
+        bar.wrap.classList.add('dragging');
+        bar.col.classList.add('active');
+        const val = yToValue(e.clientY, bar.canvas);
+        setBarValue(i, val);
+        showTooltip(e.clientX, e.clientY, `${bar.label}: ${val}%`);
+        bar.wrap.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+
+      bar.wrap.addEventListener('pointermove', (e) => {
+        if (dragIndex === i) {
+          const val = yToValue(e.clientY, bar.canvas);
+          setBarValue(i, val);
+          showTooltip(e.clientX, e.clientY, `${bar.label}: ${val}%`);
+        } else if (dragIndex === -1) {
+          showTooltip(e.clientX, e.clientY, `${bar.label}: ${bar.value}%`);
+          bar.col.classList.add('active');
+        }
+      });
+
+      bar.wrap.addEventListener('pointerup', () => {
+        if (dragIndex === i) {
+          dragIndex = -1;
+          bar.wrap.classList.remove('dragging');
+        }
+      });
+
+      bar.wrap.addEventListener('pointerenter', () => {
+        if (dragIndex === -1) {
+          bar.col.classList.add('active');
+        }
+      });
+
+      bar.wrap.addEventListener('pointerleave', () => {
+        if (dragIndex !== i) {
+          bar.col.classList.remove('active');
+          hideTooltip();
+        }
+      });
+    }
+
+    document.addEventListener('pointerup', () => {
+      if (dragIndex >= 0) {
+        bars[dragIndex].wrap.classList.remove('dragging');
+        bars[dragIndex].col.classList.remove('active');
+        dragIndex = -1;
+        hideTooltip();
+      }
+    });
+  </script>
+</body>
+</html>

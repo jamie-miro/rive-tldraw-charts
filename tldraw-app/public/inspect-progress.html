@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html><head><title>Inspect Progress Bar</title></head>
+<body style="font-family:monospace;padding:20px">
+<h2>Progress Bar .riv Inspector</h2>
+<canvas id="c" width="300" height="60" style="border:1px solid #ccc;display:block;margin-bottom:20px"></canvas>
+<pre id="out">Loading...</pre>
+<script src="https://unpkg.com/@rive-app/canvas@2.35.2"></script>
+<script>
+const out = document.getElementById('out');
+const r = new rive.Rive({
+  src: '/progress_bar.riv',
+  canvas: document.getElementById('c'),
+  autoplay: true,
+  onLoad: () => {
+    r.resizeDrawingSurfaceToCanvas();
+    const info = [];
+    const names = r.animationNames;
+    info.push('Animation names: ' + JSON.stringify(names));
+    const smNames = r.stateMachineNames;
+    info.push('State machine names: ' + JSON.stringify(smNames));
+    smNames.forEach(sm => {
+      const inputs = r.stateMachineInputs(sm);
+      if (inputs) {
+        inputs.forEach(inp => {
+          info.push(`  SM "${sm}" -> input "${inp.name}" type=${inp.type} value=${inp.value}`);
+        });
+      } else {
+        info.push(`  SM "${sm}" -> no inputs`);
+      }
+    });
+    out.textContent = info.join('\n');
+  },
+  stateMachines: undefined,
+});
+</script>
+</body></html>

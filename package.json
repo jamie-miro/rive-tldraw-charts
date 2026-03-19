@@ -1,0 +1,16 @@
+{
+  "name": "rive-1",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest",
+    "playwright": "^1.58.2"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@rive-app/canvas-advanced-single": "^2.35.2"
+  }
+}
