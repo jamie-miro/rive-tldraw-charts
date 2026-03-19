@@ -1,0 +1,5 @@
+{
+  "buildCommand": "cd tldraw-app && npx vite build",
+  "outputDirectory": "tldraw-app/dist",
+  "installCommand": "cd tldraw-app && npm install"
+}
